@@ -1,0 +1,145 @@
+-- Полная очистка предыдущих интерфейсов
+local guiName = "WallhopSummerPerfectHub"
+local old = game.CoreGui:FindFirstChild(guiName) or game.Players.LocalPlayer:WaitForChild("PlayerGui"):FindFirstChild(guiName)
+if old then old:Destroy() end
+
+local TweenService = game:GetService("TweenService")
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+
+-- GUI управления
+local ScreenGui = Instance.new("ScreenGui", game:GetService("CoreGui") or LocalPlayer:WaitForChild("PlayerGui"))
+ScreenGui.Name = guiName
+
+local Frame = Instance.new("Frame", ScreenGui)
+Frame.Size = UDim2.new(0, 240, 0, 110) -- Исправлена опечатка UUDim2 -> UDim2
+Frame.Position = UDim2.new(0.5, -120, 0.15, 0)
+Frame.BackgroundColor3 = Color3.fromRGB(20, 20, 25)
+Frame.Active = true
+Frame.Draggable = true
+Frame.Parent = ScreenGui
+
+local UICorner = Instance.new("UICorner", Frame)
+UICorner.CornerRadius = UDim.new(0, 10)
+
+local Title = Instance.new("TextLabel", Frame)
+Title.Size = UDim2.new(1, 0, 0, 35)
+Title.BackgroundColor3 = Color3.fromRGB(211, 84, 0) -- Строгий оранжевый
+Title.Text = "F0m4r Hub"
+Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+Title.TextSize = 14
+Title.Font = Enum.Font.SourceSansBold
+Title.TextXAlignment = Enum.TextXAlignment.Center -- Идеальное центрирование текста вместо пробелов
+
+local TitleCorner = Instance.new("UICorner", Title)
+TitleCorner.CornerRadius = UDim.new(0, 10)
+
+local FarmButton = Instance.new("TextButton", Frame)
+FarmButton.Size = UDim2.new(0, 200, 0, 45)
+FarmButton.Position = UDim2.new(0, 20, 0, 50)
+FarmButton.BackgroundColor3 = Color3.fromRGB(46, 204, 113)
+FarmButton.Text = "START COLLECTING BALLS"
+FarmButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+FarmButton.TextSize = 14
+FarmButton.Font = Enum.Font.SourceSansBold
+
+local BtnCorner = Instance.new("UICorner", FarmButton)
+BtnCorner.CornerRadius = UDim.new(0, 6)
+
+local isFarming = false
+
+-- Функция умной фильтрации: ищет строго мячи
+local function getOnlyRealBalls()
+    local validBalls = {}
+    
+    for _, v in ipairs(workspace:GetDescendants()) do
+        if v:IsA("BasePart") or v:IsA("MeshPart") then
+            local nameLower = v.Name:lower()
+            local parentName = (v.Parent and v.Parent.Name or ""):lower()
+            
+            -- Проверка 1: Прямое текстовое совпадение (мяч, пляж, ивент)
+            local isBallText = nameLower:find("ball") or nameLower:find("beach") or nameLower:find("summer") or parentName:find("ball")
+            
+            -- Проверка 2: Физическая форма объекта (круглый меш или тип Ball)
+            local isSphereShape = (v:IsA("Part") and v.Shape == Enum.PartType.Ball)
+            local hasSphereMesh = false
+            
+            local mesh = v:FindFirstChildOfClass("SpecialMesh")
+            if mesh and (mesh.MeshType == Enum.MeshType.Sphere or mesh.MeshId:find("ball") or mesh.MeshId:find("egg")) then
+                hasSphereMesh = true
+            end
+            
+            -- Строгий фильтр: объект должен быть круглым и не быть частью лобби, чекпоинтов или лазеров
+            if (isBallText or isSphereShape or hasSphereMesh) and v.Transparency < 1 then
+                if not nameLower:find("stage") and not nameLower:find("checkpoint") and 
+                   not nameLower:find("laser") and not nameLower:find("lava") and v.Name ~= "Baseplate" then
+                    table.insert(validBalls, v)
+                end
+            end
+        end
+    end
+    return validBalls
+end
+
+FarmButton.MouseButton1Click:Connect(function()
+    isFarming = not isFarming
+    if isFarming then
+        FarmButton.BackgroundColor3 = Color3.fromRGB(192, 41, 43)
+        FarmButton.Text = "The collection has been started..."
+    else
+        FarmButton.Text = "START COLLECTING BALLS"
+        FarmButton.BackgroundColor3 = Color3.fromRGB(46, 204, 113)
+        return
+    end
+    
+    task.spawn(function()
+        while isFarming do
+            local character = LocalPlayer.Character
+            local hrp = character and character:FindFirstChild("HumanoidRootPart")
+            if not hrp then task.wait(1) continue end
+            
+            -- Собираем исключительно отфильтрованные пляжные мячи
+            local targets = getOnlyRealBalls()
+            
+            if #targets > 0 and isFarming then
+                -- Сортировка по дистанции, чтобы лететь по красивой траектории
+                table.sort(targets, function(a, b)
+                    return (a.Position - hrp.Position).Magnitude < (b.Position - hrp.Position).Magnitude
+                end)
+                
+                for index, ball in ipairs(targets) do
+                    if not isFarming then break end
+                    FarmButton.Text = "Ball " .. tostring(index) .. " из " .. tostring(#targets)
+                    
+                    pcall(function()
+                        -- Мгновенная отправка касания через Xeno
+                        if firetouchinterest then
+                            firetouchinterest(hrp, ball, 0)
+                            task.wait(0.01)
+                            firetouchinterest(hrp, ball, 1)
+                        end
+                        
+                        -- Плавный перелет к мячу
+                        local distance = (ball.Position - hrp.Position).Magnitude
+                        local tweenInfo = TweenInfo.new(distance / 140, Enum.EasingStyle.Linear)
+                        local tween = TweenService:Create(hrp, tweenInfo, {CFrame = ball.CFrame})
+                        tween:Play()
+                        tween.Completed:Wait()
+                        
+                        task.wait(0.3) -- Пауза для фиксации сервером
+                    end)
+                end
+                
+                FarmButton.Text = "ready! ALL THE BALLS ARE COLLECTED"
+                FarmButton.BackgroundColor3 = Color3.fromRGB(39, 174, 96)
+                isFarming = false
+                break
+            else
+                FarmButton.Text = "NO BALLS FOUND ON THE MAP"
+                FarmButton.BackgroundColor3 = Color3.fromRGB(192, 41, 43)
+                isFarming = false
+                break
+            end
+        end
+    end)
+end)
